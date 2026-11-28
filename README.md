@@ -1,3 +1,245 @@
+Segue a seção completa do script `.bat` do `llama.cpp` com a porta `1234`, a exposição de rede e todos os parâmetros configurados para o **Ternary-Bonsai-2.5-27B** na RTX 5060 Ti:
+
+### Script `.bat` do AI Server (`start-bonsai25-27b-ptq1-mtp-32k.bat`)
+
+* **Variáveis de rede e modelo:**
+* `set PORT=1234` + `--host 0.0.0.0 --port %PORT%` (escuta em todas as interfaces de rede do Windows na porta `1234`).
+* `set MODEL=C:\Users\Administrator\Documents\AI\Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf` com `--alias bonsai25-27b`.
+* `set LLAMA=C:\llamacpp-prism\bin\llama-server.exe` (fork PrismML `b12232+` com CUDA 13.3).
+
+
+* **Desempenho e Memória (RTX 5060 Ti 16 GB):**
+* `--device CUDA0 --n-gpu-layers 99 --flash-attn on --fit off`
+* `--ctx-size 32768 --parallel 1 --cache-type-k q8_0 --cache-type-v q8_0`
+* `--batch-size 2048 --ubatch-size 512`
+* `--spec-type draft-mtp --spec-draft-n-max 3 --spec-draft-n-min 0 --spec-draft-p-min 0` (speculative decoding MTP embutido).
+
+
+* **Perfis de execução via argumento:**
+* `start-bonsai25-27b-ptq1-mtp-32k.bat` ou `fast` → `--reasoning off`, `temp 0.7`, `top-p 0.80`, `presence-penalty 1.5`.
+* `start-bonsai25-27b-ptq1-mtp-32k.bat thinking` → `--reasoning on --reasoning-effort xhigh`, `temp 1.0`, `top-p 0.95`, `presence-penalty 0.0`.
+* `start-bonsai25-27b-ptq1-mtp-32k.bat bench` → executa o `bench-bonsai25-27b.ps1` contra o servidor ativo na porta `1234`.
+
+
+
+### Conteúdo completo do `.bat` para referência
+
+```bat
+@echo off
+setlocal
+
+set LLAMA=C:\llamacpp-prism\bin\llama-server.exe
+set MODEL=C:\Users\Administrator\Documents\AI\Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf
+set BENCH=%~dp0bench-bonsai25-27b.ps1
+set PORT=1234
+
+set PROFILE=fast
+set CTX=32768
+set UBATCH=512
+if not "%~1"=="" set PROFILE=%~1
+if not "%~2"=="" set CTX=%~2
+if not "%~3"=="" set UBATCH=%~3
+
+if /i "%PROFILE%"=="bench" (
+    if not exist "%BENCH%" (
+        echo [ERRO] bench-bonsai25-27b.ps1 nao encontrado em %BENCH%
+        exit /b 1
+    )
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%BENCH%"
+    exit /b %errorlevel%
+)
+
+if /i "%PROFILE%"=="thinking" (
+    set GEN_TEMP=1.0
+    set GEN_TOPP=0.95
+    set GEN_TOPK=20
+    set GEN_MINP=0
+    set GEN_PRESENCE=0.0
+    set REASONING=on
+    set EFFORT=xhigh
+) else (
+    set PROFILE=fast
+    set GEN_TEMP=0.7
+    set GEN_TOPP=0.80
+    set GEN_TOPK=20
+    set GEN_MINP=0
+    set GEN_PRESENCE=1.5
+    set REASONING=off
+    set EFFORT=medium
+)
+
+"%LLAMA%" ^
+  -m "%MODEL%" ^
+  --alias bonsai25-27b ^
+  --device CUDA0 ^
+  --n-gpu-layers 99 ^
+  --ctx-size %CTX% ^
+  --parallel 1 ^
+  --cache-type-k q8_0 ^
+  --cache-type-v q8_0 ^
+  --batch-size 2048 ^
+  --ubatch-size %UBATCH% ^
+  --fit off ^
+  --load-mode mmap ^
+  --no-mmproj ^
+  --no-warmup ^
+  --flash-attn on ^
+  --jinja ^
+  --metrics ^
+  --temp %GEN_TEMP% ^
+  --top-p %GEN_TOPP% ^
+  --top-k %GEN_TOPK% ^
+  --min-p %GEN_MINP% ^
+  --presence-penalty %GEN_PRESENCE% ^
+  --reasoning %REASONING% ^
+  --reasoning-effort %EFFORT% ^
+  --spec-type draft-mtp ^
+  --spec-draft-n-max 3 ^
+  --spec-draft-n-min 0 ^
+  --spec-draft-p-min 0 ^
+  --host 0.0.0.0 ^
+  --port %PORT%
+
+```
+
+*Verificação:* Ao rodar o script no Windows, a janela deve imprimir `listening on [http://0.0.0.0:1234](http://0.0.0.0:1234)` (o `echo` no cabeçalho do `.bat` ainda mostra `[http://127.0.0.1:1234](http://127.0.0.1:1234)` apenas como texto informativo, mas a flag `--host 0.0.0.0 --port 1234` garante o acesso tanto pela rede local quanto pelo `ngrok`).
+
+### Arquitetura e Endereços
+
+| Papel | Máquina / Serviço | Endereço / Identificador |
+| --- | --- | --- |
+| **AI Server** | Windows (RTX 5060 Ti 16 GB) | IP local `192.168.15.67` · Porta `1234` (`0.0.0.0:1234`) |
+| **Motor / Modelo** | `llama.cpp` (fork PrismML) | ID/Alias: `bonsai25-27b` (`Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf`, ctx 32768) |
+| **Túnel Local (Mac)** | `LaunchAgent` + Python | `127.0.0.1:1234` → `192.168.15.67:1234` |
+| **Acesso Web (ngrok)** | `ngrok` (região `sa`) | `[https://sylvie-generic-unfitly.ngrok-free.dev](https://sylvie-generic-unfitly.ngrok-free.dev)` (API com `/v1` no final) |
+
+---
+
+### 1. Servidor Windows (AI Server)
+
+* **Script de inicialização (`start-bonsai25-27b-ptq1-mtp-32k.bat`):**
+Executa `C:\llamacpp-prism\bin\llama-server.exe` exposto na rede (`--host 0.0.0.0 --port 1234`), com `--alias bonsai25-27b`, `--ctx-size 32768`, `--cache-type-k q8_0 --cache-type-v q8_0`, `--parallel 1` e speculative decoding MTP (`--spec-type draft-mtp --spec-draft-n-max 3`).
+* **Firewall e Perfil de Rede (CMD como Administrador):**
+Wi-Fi definido como **Rede Privada** e porta `1234` + ICMP liberados:
+```bat
+powershell -Command "Set-NetConnectionProfile -InterfaceAlias 'Wi-Fi' -NetworkCategory Private"
+netsh advfirewall firewall add rule name="Allow Ping" protocol=icmpv4:8,any dir=in action=allow
+netsh advfirewall firewall add rule name="llama-server-1234" dir=in action=allow protocol=TCP localport=1234
+
+```
+
+
+* **Energia e Disponibilidade 24/7:**
+* Desativada suspensão, hibernação e economia PCIe:
+```bat
+powercfg /change standby-timeout-ac 0 && powercfg /change hibernate-timeout-ac 0 && powercfg /change disk-timeout-ac 0 && powercfg /hibernate off && powercfg /setacvalueindex SCHEME_CURRENT SUB_PCIEXPRESS ASPM 0 && powercfg /setactive SCHEME_CURRENT
+
+```
+
+
+* Bloqueado reinício automático do Windows Update com usuário logado (`NoAutoRebootWithLoggedOnUsers = 1`).
+* Desmarcada a opção *"O computador pode desligar o dispositivo para economizar energia"* nas propriedades do adaptador Wi-Fi no Gerenciador de Dispositivos.
+
+
+
+---
+
+### 2. Exposição Web via `ngrok` (Windows)
+
+* **Atualização e Configuração:**
+Binário atualizado para v3.39+ (corrigindo o erro `ERR_NGROK_121` da v3.3.1) e token vinculado via `ngrok config add-authtoken`.
+* **Comando de execução (em paralelo ao `.bat`):**
+```bat
+ngrok http --region sa 1234
+
+```
+
+
+* **Endpoints:**
+* **WebUI (navegador):** `[https://sylvie-generic-unfitly.ngrok-free.dev](https://sylvie-generic-unfitly.ngrok-free.dev)`
+* **API OpenAI-compatible:** `[https://sylvie-generic-unfitly.ngrok-free.dev/v1](https://sylvie-generic-unfitly.ngrok-free.dev/v1)` (sem `--api-key` no momento; URL muda se o `ngrok` for fechado sem domínio fixo).
+
+
+
+---
+
+### 3. Cliente MacBook Air (Túnel Local + OpenCode)
+
+* **Contorno do bloqueio `EHOSTUNREACH` do macOS:**
+O kernel do macOS bloqueia conexões para `192.168.x.x` vindas de binários CLI não assinados pela Apple (`opencode`), mas libera `127.0.0.1` e `/usr/bin/python3`.
+* **Proxy TCP:** `~/.config/opencode/tunnel.py` encaminha `127.0.0.1:1234` → `192.168.15.67:1234`.
+* **Persistência:** `~/Library/LaunchAgents/com.local.llama-tunnel.plist` mantém o túnel rodando automaticamente em segundo plano (`RunAtLoad` + `KeepAlive`).
+
+
+* **Configuração do OpenCode (`~/.config/opencode/opencode.json`):**
+* **Provedor Local (`llamacpp-pc`):** aponta para `[http://127.0.0.1:1234/v1](http://127.0.0.1:1234/v1)` (modelo padrão `llamacpp-pc/bonsai25-27b`).
+* **Provedor Remoto (`llamacpp-ngrok`):** aponta para `[https://sylvie-generic-unfitly.ngrok-free.dev/v1](https://sylvie-generic-unfitly.ngrok-free.dev/v1)` com o header `"ngrok-skip-browser-warning": "true"` (selecionável via `/models` quando estiver fora de casa).
+
+
+
+---
+
+### 4. Compartilhamento com Terceiros (OpenCode Remoto)
+
+Para outro computador consumir o servidor via web, basta salvar em `~/.config/opencode/opencode.json` (macOS/Linux) ou `%USERPROFILE%\.config\opencode\opencode.json` (Windows):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "bonsai-remoto": {
+      "name": "Ternary-Bonsai 27B (Remoto)",
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
+        "baseURL": "https://sylvie-generic-unfitly.ngrok-free.dev/v1",
+        "apiKey": "dummy",
+        "headers": {
+          "ngrok-skip-browser-warning": "true"
+        }
+      },
+      "models": {
+        "bonsai25-27b": {
+          "name": "Ternary-Bonsai-2.5-27B (PTQ1_0 MTP)",
+          "capabilities": {
+            "tools": true,
+            "reasoning": {
+              "supported": true,
+              "effort": ["none", "minimal", "low", "medium", "high", "max"]
+            }
+          },
+          "compatibility": {
+            "reasoningField": "reasoning_content"
+          },
+          "variants": [
+            {
+              "id": "none",
+              "settings": { "reasoningEffort": "none" },
+              "body": { "reasoning_budget_tokens": 0 }
+            }
+          ],
+          "limit": { "context": 32768, "output": 8192 }
+        }
+      }
+    }
+  },
+  "model": "bonsai-remoto/bonsai25-27b",
+  "small_model": "bonsai-remoto/bonsai25-27b"
+}
+
+```
+
+---
+
+### 5. Comandos Rápidos de Diagnóstico
+
+* **Testar túnel + servidor no MacBook:** `curl -i [http://127.0.0.1:1234/v1/models](http://127.0.0.1:1234/v1/models)`
+* **Testar acesso externo (`ngrok`):** `curl -i -H "ngrok-skip-browser-warning: true" [https://sylvie-generic-unfitly.ngrok-free.dev/v1/models](https://sylvie-generic-unfitly.ngrok-free.dev/v1/models)`
+* **Verificar se a porta `1234` está ativa:** `lsof -i :1234` (Mac) · `netstat -ano | findstr 1234` (Windows)
+
+
+ponha no nosso repo commite suba
+
+
 # Qwen3.8-27B em 1x RTX 5060 Ti 16GB â€” Extraia o mÃ¡ximo com MTP nativo
 Apos configurar no windows atravÃ©s do Schedule Tasks/Agendador de Tarefas o start do script (At User Logon (Any)), vamos pegar o ip da maquina em ipconfig, ipv4 adress, com esse ip config vamos alcanÃ§ar nosso server de AI na mesma rede local Wifi em outro computador (ou podemos disponibilizar para a internet via ngrok)
 
