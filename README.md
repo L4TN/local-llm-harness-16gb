@@ -105,7 +105,7 @@ Daily-driver harness (OpenCode config, tunnel, autostart, remote access): [`docs
 }
 ```
 
-On macOS, unsigned CLI binaries can hit `EHOSTUNREACH` for `192.168.x.x`; a small Python forwarder from `127.0.0.1:1234` to the AI box, kept alive by a LaunchAgent, sidesteps it. For access away from home, `ngrok http 1234` exposes the same endpoint. All addresses are placeholders here — see [`docs/harness.md`](docs/harness.md) for the full setup.
+On macOS, unsigned CLI binaries can hit `EHOSTUNREACH` on private LAN addresses; a small Python forwarder from `127.0.0.1:1234` to the AI box, kept alive by a LaunchAgent, sidesteps it. For access away from home, `ngrok http 1234` exposes the same endpoint. All addresses are placeholders here — see [`docs/harness.md`](docs/harness.md) for the full setup.
 
 ## Environment
 
